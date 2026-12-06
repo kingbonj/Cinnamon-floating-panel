@@ -21,6 +21,10 @@ The same wallpaper is shown with Gruvbox Light and Gruvbox Dark Medium.
 
 ## Installation
 
+Download [floating-panel.zip](https://github.com/kingbonj/cinnamon-floating-panel/releases/latest/download/floating-panel.zip), extract it, and run `sh install.sh` from the extracted folder. The archive includes [installation instructions](INSTALL.md).
+
+To install from Git instead, run:
+
 ```sh
 git clone https://github.com/kingbonj/cinnamon-floating-panel.git
 cd cinnamon-floating-panel
@@ -43,7 +47,7 @@ An always-visible floating panel reserves space for its full height or width and
 
 ## Update or uninstall
 
-To update, pull the latest changes and run `./install.sh` again. The installer keeps a previous copy when replacing a different installation and prints its location. Disable and re-enable the extension to reload it, or log out and back in. The floating choices are stored separately in Cinnamon’s settings.
+To update, extract the latest ZIP and run `sh install.sh` again, or pull the latest changes if you installed from Git. The installer keeps a previous copy when replacing a different installation and prints its location. Disable and re-enable the extension to reload it, or log out and back in. The floating choices are stored separately in Cinnamon’s settings.
 
 If you installed a version with an earlier UUID, disable its entry first. To keep your panel choices, copy its settings JSON from the previous UUID’s Cinnamon spices directory to `cinnamon/spices/floating-panel/floating-panel.json` in your user config directory before enabling the new entry. You can also reselect your floating panels with the panel-menu switch.
 

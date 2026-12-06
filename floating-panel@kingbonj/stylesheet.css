@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-#panel.volmar-floating-panel .panel-corner {
+#panel.floating-panel-enabled .panel-corner {
     -panel-corner-radius: 0px;
 }

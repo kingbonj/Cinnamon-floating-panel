@@ -9,7 +9,7 @@ const { PanelLoc } = imports.ui.panel;
 const { PopupSwitchMenuItem } = imports.ui.popupMenu;
 const { ExtensionSettings } = imports.ui.settings;
 
-const STYLE_CLASS = 'volmar-floating-panel';
+const STYLE_CLASS = 'floating-panel-enabled';
 const FLOATING_PANELS = 'floating-panels';
 const EDGE_GAP = 8;
 const END_GAP = 12;
@@ -131,7 +131,7 @@ class PanelControl {
         const x = side === PanelLoc.right ? monitor.x + monitor.width - thickness : monitor.x;
         const y = side === PanelLoc.bottom ? monitor.y + monitor.height - thickness : monitor.y;
         if (!this.reservation) {
-            this.reservation = new Clutter.Actor({ name: 'volmar-floating-panel-strut', reactive: false });
+            this.reservation = new Clutter.Actor({ name: 'floating-panel-strut', reactive: false });
             // A translated panel no longer touches the edge. Reserve the
             // footprint there independently of the panel's click region.
             Main.layoutManager.addChrome(this.reservation, { affectsStruts: true, affectsInputRegion: false });

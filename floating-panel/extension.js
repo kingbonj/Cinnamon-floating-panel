@@ -6,12 +6,19 @@
 const { Clutter, GLib, St } = imports.gi;
 const Main = imports.ui.main;
 const { PanelLoc } = imports.ui.panel;
-const { PopupSwitchMenuItem } = imports.ui.popupMenu;
+const { PopupIconMenuItem, PopupSwitchMenuItem } = imports.ui.popupMenu;
 const { ExtensionSettings } = imports.ui.settings;
+const Util = imports.misc.util;
 
 const STYLE_CLASS = 'floating-panel-enabled';
 const FLOATING_PANELS = 'floating-panels';
 const DEFAULT_RADIUS = 11;
+const OPPOSITE_EDGE = {
+    [PanelLoc.top]: PanelLoc.bottom,
+    [PanelLoc.bottom]: PanelLoc.top,
+    [PanelLoc.left]: PanelLoc.right,
+    [PanelLoc.right]: PanelLoc.left,
+};
 const GRADIENTS = {
     [St.GradientType.VERTICAL]: 'vertical',
     [St.GradientType.HORIZONTAL]: 'horizontal',
@@ -28,6 +35,7 @@ class PanelControl {
         this.owner = owner;
         this.menu = null;
         this.menuItem = null;
+        this.settingsItem = null;
         this.floating = false;
         this.reservation = null;
         this.style = null;
@@ -52,6 +60,7 @@ class PanelControl {
         if (menu !== this.menu) {
             this.restoreMenuPosition();
             this.menuItem?.destroy();
+            this.settingsItem?.destroy();
             this.menu = menu;
             this.menuY = menu.actor.translation_y;
             this.menuItem = new PopupSwitchMenuItem('Floating panel', enabled);
@@ -61,6 +70,10 @@ class PanelControl {
                 this.owner.toggle(this.panel.panelId, state);
             });
             menu.addMenuItem(this.menuItem, 4);
+            this.settingsItem = new PopupIconMenuItem('Floating Panel Settings', 'xsi-cog', St.IconType.SYMBOLIC);
+            this.settingsItem.connect('destroy', () => { this.settingsItem = null; });
+            this.settingsItem.connect('activate', () => Util.spawn(['xlet-settings', 'extension', metadata.uuid]));
+            menu.addMenuItem(this.settingsItem, 5);
         }
         this.menuItem.setToggleState(enabled);
 
@@ -192,13 +205,14 @@ class PanelControl {
             return;
         }
         const { monitor, panelPosition: side, is_vertical: vertical } = this.panel;
-        const thickness = (vertical ? this.actor.width : this.actor.height) + this.owner.edgePadding(side) * global.ui_scale;
+        const outerGap = Math.round(this.owner.edgePadding(side) * global.ui_scale);
+        const innerGap = Math.round(this.owner.edgePadding(OPPOSITE_EDGE[side]) * global.ui_scale);
+        const thickness = (vertical ? this.actor.width : this.actor.height) + outerGap + innerGap;
         const x = side === PanelLoc.right ? monitor.x + monitor.width - thickness : monitor.x;
         const y = side === PanelLoc.bottom ? monitor.y + monitor.height - thickness : monitor.y;
         if (!this.reservation) {
             this.reservation = new Clutter.Actor({ name: 'floating-panel-strut', reactive: false });
-            // A translated panel no longer touches the edge. Reserve the
-            // footprint there independently of the panel's click region.
+            // Reserve the panel and both gaps without blocking clicks in them.
             Main.layoutManager.addChrome(this.reservation, { affectsStruts: true, affectsInputRegion: false });
         }
         this.reservation.set_position(x, y);
@@ -233,6 +247,7 @@ class PanelControl {
         else
             this.releaseReservation();
         this.menuItem?.destroy();
+        this.settingsItem?.destroy();
     }
 }
 

@@ -8,11 +8,11 @@ The same wallpaper and custom appearance settings are shown with Gruvbox Light a
 
 ### Light
 
-![Cinnamon desktop with a floating light panel and its Floating panel switch enabled](screenshots/light.png)
+![Cinnamon desktop with a floating light panel and its Floating Panel Settings menu entry](screenshots/light.png)
 
 ### Dark
 
-![Cinnamon desktop with a floating dark panel and its Floating panel switch enabled](screenshots/dark.png)
+![Cinnamon desktop with a floating dark panel and its Floating Panel Settings menu entry](screenshots/dark.png)
 
 ### Appearance settings
 
@@ -47,13 +47,13 @@ For a manual install, copy the entire `floating-panel` directory into `~/.local/
 
 The extension supports top, bottom, left and right panels. Horizontal panels make extra room for adjacent side panels.
 
-An always-visible floating panel reserves space for its full height or width and the edge gap, so maximised windows fit alongside it. Auto-hide panels continue to reveal from the original screen edge. The saved choice follows the panel ID, so recreating a panel with a different ID gives it a separate choice.
+An always-visible floating panel reserves space for its height or width and the gaps on both sides, so maximised windows leave room beside it. Auto-hide panels continue to reveal from the original screen edge. The saved choice follows the panel ID, so recreating a panel with a different ID gives it a separate choice.
 
 ## Appearance settings
 
-Open **System Settings → Extensions**, select **Floating Panel**, and click its settings button. Appearance changes apply immediately to all floating panels.
+Right-click an empty part of a panel and select **Floating Panel Settings**. You can also use the settings button under **System Settings → Extensions → Floating Panel**. Appearance changes apply immediately to all floating panels.
 
-- **Screen padding.** All four edges start at 8 logical pixels. With equal padding enabled, one value controls every edge. Turn it off to set the top, bottom, left and right independently, from 0 to 64 px. Padding is measured at the screen edges the panel uses. On a bottom panel, bottom padding sets the gap below it, and left and right padding inset its ends. Switching between linked and individual padding preserves both sets of values.
+- **Screen padding.** All four sides start at 8 logical pixels. With equal padding enabled, one value controls every side. Turn it off to set the top, bottom, left and right independently, from 0 to 64 px. On a bottom panel, bottom padding sets the gap below it, top padding sets the gap above it for maximised windows, and left and right padding inset its ends. For panels on other edges, the side facing the centre of the screen sets the window gap. Switching between linked and individual padding preserves both sets of values.
 - **Corner radius.** Each end starts at 11 px. Adjust the left and right sides separately from 0 to 48 px. Zero makes that side square. Cinnamon limits the visible curve to the panel’s dimensions.
 - **Panel background.** The theme supplies the default transparency. Turn off **Use theme transparency** to reveal the slider. At 0% the background is opaque, and at 100% it is clear. Applets and text keep their opacity. An image-backed theme uses a colour or gradient fill under custom transparency. A border image also gives way to that fill when using a custom corner radius.
 

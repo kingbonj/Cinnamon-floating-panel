@@ -6,6 +6,7 @@ Floating Panel requires Cinnamon 6.6 and was tested on Cinnamon 6.6.9 under X11.
 2. Open a terminal in that folder and run `sh install.sh` as your desktop user.
 3. In **System Settings → Extensions**, enable **Floating Panel**. Close and reopen the Extensions window if it was already open.
 4. Right-click an empty part of a panel and turn on **Floating panel**. Each panel remembers its own setting.
+5. Open the extension’s settings in **System Settings → Extensions** to adjust linked or individual edge padding, the left and right corner radii, and background transparency.
 
 To update, run the installer from the new archive, then disable and re-enable the extension. If upgrading from a build with an earlier extension ID, disable the earlier entry first. The [project guide](https://github.com/kingbonj/cinnamon-floating-panel#update-or-uninstall) explains how to carry over its settings and how to uninstall.
 

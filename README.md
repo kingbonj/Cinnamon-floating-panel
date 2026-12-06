@@ -1,10 +1,10 @@
 # Floating Panel for Cinnamon
 
-Give any Cinnamon panel a small gap from the screen edge, rounded corners and a shadow. Right-click a panel to switch **Floating panel** on or off. Each panel remembers its own setting, and the panel keeps its existing theme, applets and layout.
+Give any Cinnamon panel a gap from the screen edge, adjustable corners and a shadow. Right-click a panel to switch **Floating panel** on or off. Each panel remembers its own setting, and floating panels share the appearance controls.
 
 ## Screenshots
 
-The same wallpaper is shown with Gruvbox Light and Gruvbox Dark Medium.
+The same wallpaper and custom appearance settings are shown with Gruvbox Light and Gruvbox Dark Medium.
 
 ### Light
 
@@ -13,6 +13,10 @@ The same wallpaper is shown with Gruvbox Light and Gruvbox Dark Medium.
 ### Dark
 
 ![Cinnamon desktop with a floating dark panel and its Floating panel switch enabled](screenshots/dark.png)
+
+### Appearance settings
+
+![Floating Panel settings with separate screen padding values, left and right corner radii, and a background transparency slider](screenshots/settings.png)
 
 ## Requirements
 
@@ -41,13 +45,21 @@ For a manual install, copy the entire `floating-panel` directory into `~/.local/
 2. Turn on **Floating panel**. The menu closes and the panel moves in from the screen edge.
 3. Repeat on any other panel you want to float. Turn the switch off to put that panel back against the edge.
 
-The shown panel sits 8 logical pixels from its screen edge with a 12-pixel base inset at each end. Horizontal panels make extra room for adjacent side panels. The extension applies the effect to top, bottom, left and right panels.
+The extension supports top, bottom, left and right panels. Horizontal panels make extra room for adjacent side panels.
 
 An always-visible floating panel reserves space for its full height or width and the edge gap, so maximised windows fit alongside it. Auto-hide panels continue to reveal from the original screen edge. The saved choice follows the panel ID, so recreating a panel with a different ID gives it a separate choice.
 
+## Appearance settings
+
+Open **System Settings → Extensions**, select **Floating Panel**, and click its settings button. Appearance changes apply immediately to all floating panels.
+
+- **Screen padding.** All four edges start at 8 logical pixels. With equal padding enabled, one value controls every edge. Turn it off to set the top, bottom, left and right independently, from 0 to 64 px. Padding is measured at the screen edges the panel uses. On a bottom panel, bottom padding sets the gap below it, and left and right padding inset its ends. Switching between linked and individual padding preserves both sets of values.
+- **Corner radius.** Each end starts at 11 px. Adjust the left and right sides separately from 0 to 48 px. Zero makes that side square. Cinnamon limits the visible curve to the panel’s dimensions.
+- **Panel background.** The theme supplies the default transparency. Turn off **Use theme transparency** to reveal the slider. At 0% the background is opaque, and at 100% it is clear. Applets and text keep their opacity. An image-backed theme uses a colour or gradient fill under custom transparency. A border image also gives way to that fill when using a custom corner radius.
+
 ## Update or uninstall
 
-To update, extract the latest ZIP and run `sh install.sh` again, or pull the latest changes if you installed from Git. The installer keeps a previous copy when replacing a different installation and prints its location. Disable and re-enable the extension to reload it, or log out and back in. The floating choices are stored separately in Cinnamon’s settings.
+To update, extract the latest ZIP and run `sh install.sh` again, or pull the latest changes if you installed from Git. The installer keeps a previous copy when replacing a different installation and prints its location. Disable and re-enable the extension to reload it, or log out and back in. Cinnamon keeps the saved floating-panel choices and adds defaults for new appearance settings.
 
 If you installed a version with an earlier UUID, disable its entry first. To keep your panel choices, copy its settings JSON from the previous UUID’s Cinnamon spices directory to `cinnamon/spices/floating-panel/floating-panel.json` in your user config directory before enabling the new entry. You can also reselect your floating panels with the panel-menu switch.
 

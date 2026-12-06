@@ -3,7 +3,7 @@
 
 'use strict';
 
-const { Clutter, GLib } = imports.gi;
+const { Clutter, GLib, St } = imports.gi;
 const Main = imports.ui.main;
 const { PanelLoc } = imports.ui.panel;
 const { PopupSwitchMenuItem } = imports.ui.popupMenu;
@@ -11,9 +11,12 @@ const { ExtensionSettings } = imports.ui.settings;
 
 const STYLE_CLASS = 'floating-panel-enabled';
 const FLOATING_PANELS = 'floating-panels';
-const EDGE_GAP = 8;
-const END_GAP = 12;
-const FLOATING_STYLE = 'border-radius: 11px; box-shadow: 0 3px 9px rgba(0, 0, 0, 0.23);';
+const DEFAULT_RADIUS = 11;
+const GRADIENTS = {
+    [St.GradientType.VERTICAL]: 'vertical',
+    [St.GradientType.HORIZONTAL]: 'horizontal',
+    [St.GradientType.RADIAL]: 'radial',
+};
 
 let metadata;
 let controller;
@@ -28,6 +31,7 @@ class PanelControl {
         this.floating = false;
         this.reservation = null;
         this.style = null;
+        this.themeBackground = null;
         this.actorSignals = [
             this.actor.connect('notify::allocation', () => {
                 this.position();
@@ -46,8 +50,10 @@ class PanelControl {
     refresh(enabled) {
         const menu = this.panel._context_menu;
         if (menu !== this.menu) {
+            this.restoreMenuPosition();
             this.menuItem?.destroy();
             this.menu = menu;
+            this.menuY = menu.actor.translation_y;
             this.menuItem = new PopupSwitchMenuItem('Floating panel', enabled);
             this.menuItem.connect('destroy', () => { this.menuItem = null; });
             this.menuItem.connect('toggled', (_item, state) => {
@@ -66,7 +72,7 @@ class PanelControl {
                 this.floating = true;
                 this.actor.add_style_class_name(STYLE_CLASS);
             }
-            this.setMargins();
+            this.applyAppearance();
             this.position();
             this.updateReservation();
         } else if (this.floating) {
@@ -74,27 +80,77 @@ class PanelControl {
         }
     }
 
-    setMargins() {
+    applyAppearance() {
         let margins;
         if (this.panel.is_vertical) {
-            margins = `margin-top: ${END_GAP}px; margin-bottom: ${END_GAP}px;`;
+            margins = `margin-top: ${this.owner.edgePadding(PanelLoc.top)}px; ` +
+                `margin-bottom: ${this.owner.edgePadding(PanelLoc.bottom)}px;`;
         } else {
             // The side panels occupy these corners even when the top or bottom
             // panel leaves a gap to the edge of the screen.
             const inset = side => {
                 const neighbour = Main.panelManager.getPanel(this.panel.monitorIndex, side);
-                return END_GAP + (neighbour ? Math.ceil(neighbour.actor.width / global.ui_scale) + EDGE_GAP : 0);
+                const padding = this.owner.edgePadding(side);
+                if (!neighbour)
+                    return padding;
+                const gap = this.owner.floatingPanels.includes(neighbour.panelId) ? padding : 0;
+                return padding + Math.ceil(neighbour.actor.width / global.ui_scale) + gap;
             };
             margins = `margin-left: ${inset(PanelLoc.left)}px; margin-right: ${inset(PanelLoc.right)}px;`;
         }
         // Set the geometry and corners together so they apply even before
         // Cinnamon has loaded the extension stylesheet into the current theme.
-        const style = `${margins} ${FLOATING_STYLE}`;
+        const { radiusLeft, radiusRight, useThemeTransparency } = this.owner;
+        const corners = `border-radius: ${radiusLeft}px ${radiusRight}px ${radiusRight}px ${radiusLeft}px;`;
+        const shadow = 'box-shadow: 0 3px 9px rgba(0, 0, 0, 0.23);';
+        const customCorners = radiusLeft !== DEFAULT_RADIUS || radiusRight !== DEFAULT_RADIUS;
+        const background = !useThemeTransparency || customCorners ? this.backgroundStyle() : '';
+        if (useThemeTransparency && !customCorners)
+            this.themeBackground = null;
+        const style = `${margins} ${corners} ${shadow} ${background}`;
         if (this.style !== style) {
             this.style = style;
             const original = this.originalStyle?.trim();
             this.actor.set_style(original ? `${original.replace(/;$/, '')}; ${style}` : style);
         }
+    }
+
+    backgroundStyle() {
+        if (this.themeBackground?.side !== this.panel.panelPosition) {
+            // Sample the theme without our own override, including after a
+            // theme switch while custom transparency is active.
+            this.actor.set_style(this.originalStyle);
+            this.style = null;
+            const node = this.actor.get_theme_node();
+            const [gradient, start, end] = node.get_background_gradient();
+            const [hasColor] = node.lookup_color('background-color', false);
+            const color = node.get_background_color();
+            const ink = node.get_foreground_color();
+            const fallback = (ink.red + ink.green + ink.blue) / 3 > 127 ? 24 : 240;
+            this.themeBackground = {
+                side: this.panel.panelPosition,
+                gradient: GRADIENTS[gradient], start, end,
+                color: hasColor || color.alpha ? color : { red: fallback, green: fallback, blue: fallback, alpha: 255 },
+                image: Boolean(node.get_background_image()),
+                borderImage: Boolean(node.get_border_image()),
+            };
+        }
+
+        const { gradient, start, end, color, image, borderImage } = this.themeBackground;
+        if (this.owner.useThemeTransparency && !borderImage)
+            return '';
+        const rgba = ({ red, green, blue, alpha }) => {
+            const opacity = this.owner.useThemeTransparency ? alpha / 255 : 1 - this.owner.transparency / 100;
+            return `rgba(${red}, ${green}, ${blue}, ${opacity})`;
+        };
+        // Image-backed themes use their underlying colour or gradient when
+        // overridden, leaving the panel's applets and text untouched.
+        const images = image || borderImage ? ' background-image: none; border-image: none;' : '';
+        if (gradient) {
+            return `background-gradient-direction: ${gradient}; background-gradient-start: ${rgba(start)}; ` +
+                `background-gradient-end: ${rgba(end)};${images}`;
+        }
+        return `background-color: ${rgba(color)};${images}`;
     }
 
     position() {
@@ -112,13 +168,22 @@ class PanelControl {
         // Follow Cinnamon's slide, leaving its one-pixel reveal strip on the
         // screen edge when fully hidden.
         const fraction = Math.max(0, Math.min(1, (exposed - 1) / Math.max(1, thickness - 1)));
-        const offset = Math.round(EDGE_GAP * global.ui_scale * fraction) * (leading ? 1 : -1);
+        const offset = Math.round(this.owner.edgePadding(side) * global.ui_scale * fraction) * (leading ? 1 : -1);
         const x = this.originalX + (vertical ? offset : 0);
         const y = this.originalY + (vertical ? 0 : offset);
         if (actor.translation_x !== x || actor.translation_y !== y) {
             actor.set_translation(x, y, actor.translation_z);
             Main.layoutManager.updateChrome();
         }
+        // Cinnamon anchors bottom context menus to the unshifted work area.
+        // Move this menu with the panel so its last row stays visible.
+        if (side === PanelLoc.bottom && this.menu && !this.menu.actor.is_finalized())
+            this.menu.actor.translation_y = this.menuY + offset;
+    }
+
+    restoreMenuPosition() {
+        if (this.menu && !this.menu.actor.is_finalized())
+            this.menu.actor.translation_y = this.menuY;
     }
 
     updateReservation() {
@@ -127,7 +192,7 @@ class PanelControl {
             return;
         }
         const { monitor, panelPosition: side, is_vertical: vertical } = this.panel;
-        const thickness = (vertical ? this.actor.width : this.actor.height) + EDGE_GAP * global.ui_scale;
+        const thickness = (vertical ? this.actor.width : this.actor.height) + this.owner.edgePadding(side) * global.ui_scale;
         const x = side === PanelLoc.right ? monitor.x + monitor.width - thickness : monitor.x;
         const y = side === PanelLoc.bottom ? monitor.y + monitor.height - thickness : monitor.y;
         if (!this.reservation) {
@@ -151,9 +216,11 @@ class PanelControl {
     restorePanel() {
         this.floating = false;
         this.style = null;
+        this.themeBackground = null;
         this.actor.remove_style_class_name(STYLE_CLASS);
         this.actor.set_style(this.originalStyle);
         this.actor.set_translation(this.originalX, this.originalY, this.actor.translation_z);
+        this.restoreMenuPosition();
         this.releaseReservation();
         Main.layoutManager.updateChrome();
     }
@@ -174,14 +241,42 @@ class FloatingPanelExtension {
         this.controls = new Map();
         this.idle = 0;
         this.settings = new ExtensionSettings(this, uuid);
-        this.settings.bind(FLOATING_PANELS, 'floatingPanels', () => this.queueRefresh());
+        for (const [key, property] of Object.entries({
+            [FLOATING_PANELS]: 'floatingPanels',
+            'equal-padding': 'equalPadding',
+            padding: 'padding',
+            'padding-top': 'paddingTop',
+            'padding-bottom': 'paddingBottom',
+            'padding-left': 'paddingLeft',
+            'padding-right': 'paddingRight',
+            'radius-left': 'radiusLeft',
+            'radius-right': 'radiusRight',
+            'use-theme-transparency': 'useThemeTransparency',
+            transparency: 'transparency',
+        }))
+            this.settings.bind(key, property, () => this.queueRefresh());
         this.signals = [
             ...['panels-enabled', 'panels-autohide', 'panels-height'].map(key =>
                 [global.settings, global.settings.connect(`changed::${key}`, () => this.queueRefresh())]),
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this.queueRefresh())],
-            [Main.themeManager, Main.themeManager.connect('theme-set', () => this.queueRefresh())],
+            [Main.themeManager, Main.themeManager.connect('theme-set', () => {
+                for (const control of this.controls.values())
+                    control.themeBackground = null;
+                this.queueRefresh();
+            })],
         ];
         this.refresh();
+    }
+
+    edgePadding(side) {
+        if (this.equalPadding)
+            return this.padding;
+        switch (side) {
+            case PanelLoc.top: return this.paddingTop;
+            case PanelLoc.bottom: return this.paddingBottom;
+            case PanelLoc.left: return this.paddingLeft;
+            case PanelLoc.right: return this.paddingRight;
+        }
     }
 
     queueRefresh() {

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
 
-uuid=floating-panel@kingbonj
+uuid=floating-panel
 files='extension.js metadata.json settings-schema.json stylesheet.css'
 
 show_help() {

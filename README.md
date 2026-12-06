@@ -29,7 +29,7 @@ cd cinnamon-floating-panel
 
 Open **System Settings → Extensions**, select **Floating Panel** and enable it. If Cinnamon has already opened the Extensions settings, close and reopen the window to refresh the list.
 
-For a manual install, copy the entire `floating-panel@kingbonj` directory into `~/.local/share/cinnamon/extensions/`, or into `$XDG_DATA_HOME/cinnamon/extensions/` if you use a custom data directory. Keep the directory name intact so it matches the extension UUID.
+For a manual install, copy the entire `floating-panel` directory into `~/.local/share/cinnamon/extensions/`, or into `$XDG_DATA_HOME/cinnamon/extensions/` if you use a custom data directory. Keep the directory name intact so it matches the extension UUID.
 
 ## Usage
 
@@ -45,9 +45,9 @@ An always-visible floating panel reserves space for its full height or width and
 
 To update, pull the latest changes and run `./install.sh` again. The installer keeps a previous copy when replacing a different installation and prints its location. Disable and re-enable the extension to reload it, or log out and back in. The floating choices are stored separately in Cinnamon’s settings.
 
-If you installed a version with an earlier UUID, disable its entry first. To keep your panel choices, copy its settings JSON from the previous UUID’s Cinnamon spices directory to `cinnamon/spices/floating-panel@kingbonj/floating-panel@kingbonj.json` in your user config directory before enabling the new entry. You can also reselect your floating panels with the panel-menu switch.
+If you installed a version with an earlier UUID, disable its entry first. To keep your panel choices, copy its settings JSON from the previous UUID’s Cinnamon spices directory to `cinnamon/spices/floating-panel/floating-panel.json` in your user config directory before enabling the new entry. You can also reselect your floating panels with the panel-menu switch.
 
-To uninstall, disable **Floating Panel** in Extensions, then remove the `floating-panel@kingbonj` directory from your Cinnamon extensions directory. Disabling restores the normal panel positions and removes the panel-menu switches. If you also want to reset the saved choices, remove only `cinnamon/spices/floating-panel@kingbonj/floating-panel@kingbonj.json` from your user config directory, usually `~/.config`.
+To uninstall, disable **Floating Panel** in Extensions, then remove the `floating-panel` directory from your Cinnamon extensions directory. Disabling restores the normal panel positions and removes the panel-menu switches. If you also want to reset the saved choices, remove only `cinnamon/spices/floating-panel/floating-panel.json` from your user config directory, usually `~/.config`.
 
 ## Troubleshooting
 

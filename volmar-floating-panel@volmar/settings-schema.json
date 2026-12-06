@@ -1,0 +1,6 @@
+{
+    "floating-panels": {
+        "type": "generic",
+        "default": []
+    }
+}

@@ -1,0 +1,7 @@
+{
+    "uuid": "volmar-floating-panel@volmar",
+    "name": "Floating Panel",
+    "description": "Switch individual panels between floating and edge-aligned from the panel menu.",
+    "url": "https://github.com/kingbonj/cinnamon-floating-panel",
+    "cinnamon-version": ["6.6"]
+}

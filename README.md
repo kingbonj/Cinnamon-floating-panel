@@ -47,6 +47,8 @@ For a manual install, copy the entire `floating-panel` directory into `~/.local/
 
 The extension supports top, bottom, left and right panels. Horizontal panels make extra room for adjacent side panels.
 
+On a floating bottom panel, the Cinnamon Start menu opens above the panel. Themes such as Meadow can use `-floating-start-cap-radius` on the Start button to join it to the panel’s rounded end.
+
 An always-visible floating panel reserves space for its height or width and the gaps on both sides, so maximised windows leave room beside it. Auto-hide panels continue to reveal from the original screen edge. The saved choice follows the panel ID, so recreating a panel with a different ID gives it a separate choice.
 
 ## Appearance settings

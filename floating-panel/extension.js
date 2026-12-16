@@ -11,6 +11,8 @@ const { ExtensionSettings } = imports.ui.settings;
 const Util = imports.misc.util;
 
 const STYLE_CLASS = 'floating-panel-enabled';
+const START_BUTTON_CLASS = 'menu-cinnamon-org-applet';
+const EDGE_START_CLASS = 'floating-panel-start-at-edge';
 const FLOATING_PANELS = 'floating-panels';
 const DEFAULT_RADIUS = 11;
 const OPPOSITE_EDGE = {
@@ -40,6 +42,7 @@ class PanelControl {
         this.reservation = null;
         this.style = null;
         this.themeBackground = null;
+        this.start = null;
         this.actorSignals = [
             this.actor.connect('notify::allocation', () => {
                 this.position();
@@ -49,6 +52,7 @@ class PanelControl {
             this.actor.connect('notify::x', () => this.position()),
             this.actor.connect('notify::y', () => this.position()),
             this.actor.connect('destroy', () => {
+                this.restoreStart();
                 this.releaseReservation();
                 this.owner.controls.delete(this.panel);
             }),
@@ -192,6 +196,89 @@ class PanelControl {
         // Move this menu with the panel so its last row stays visible.
         if (side === PanelLoc.bottom && this.menu && !this.menu.actor.is_finalized())
             this.menu.actor.translation_y = this.menuY + offset;
+        this.updateStart();
+        this.positionStartMenu();
+    }
+
+    updateStart() {
+        const { _leftBox: left, _centerBox: center, _rightBox: right } = this.panel;
+        const button = [left, center, right].flatMap(box => box.get_children())
+            .find(actor => actor.has_style_class_name?.(START_BUTTON_CLASS));
+        const menu = button?._delegate?.menu?.actor;
+        if (button !== this.start?.button || menu !== this.start?.menu) {
+            this.restoreStart();
+            if (menu) {
+                this.start = {
+                    button, menu, zone: left, originalStyle: button.get_style(), edgeStyle: null,
+                    x: menu.translation_x, y: menu.translation_y,
+                    menuSignals: ['notify::allocation', 'notify::visible']
+                        .map(signal => menu.connect(signal, () => this.positionStartMenu())),
+                };
+            }
+        }
+        if (!this.start)
+            return;
+
+        // Themes can opt in to joining Start to the curve at the panel's end.
+        const [attach, cap] = button.get_theme_node().lookup_length('-floating-start-cap-radius', false);
+        const atEdge = attach && button === left.get_first_child();
+        let edgeStyle = null;
+        if (atEdge) {
+            const { radiusLeft, radiusRight } = this.owner;
+            const inner = cap / global.ui_scale;
+            const corners = this.panel.is_vertical ? [radiusLeft, radiusRight, inner, inner] :
+                (left.get_text_direction() === St.TextDirection.RTL ?
+                    [inner, radiusRight, radiusRight, inner] : [radiusLeft, inner, inner, radiusLeft]);
+            edgeStyle = `border-radius: ${corners.map(radius => `${radius}px`).join(' ')};`;
+        }
+        if (edgeStyle !== this.start.edgeStyle) {
+            this.start.edgeStyle = edgeStyle;
+            if (edgeStyle)
+                left.add_style_class_name(EDGE_START_CLASS);
+            else
+                left.remove_style_class_name(EDGE_START_CLASS);
+            const original = this.start.originalStyle;
+            button.set_style(edgeStyle && original ? `${original.replace(/;\s*$/, '')}; ${edgeStyle}` : edgeStyle ?? original);
+        }
+    }
+
+    positionStartMenu() {
+        if (!this.start || this.start.menu.is_finalized())
+            return;
+        const { menu, x, y, edgeStyle } = this.start;
+        let menuX = x;
+        let menuY = y;
+        if (this.panel.panelPosition === PanelLoc.bottom) {
+            // Cinnamon positions bottom popups using the monitor edge and the
+            // panel height. Apply the same displacement as the floating panel.
+            menuY += this.actor.translation_y - this.originalY;
+            if (edgeStyle && menu.visible) {
+                const [panelX] = this.actor.get_transformed_position();
+                const [panelWidth] = this.actor.get_transformed_size();
+                if (menu.width <= panelWidth) {
+                    const menuRight = panelX + panelWidth - menu.width;
+                    menuX = Math.round(Math.max(panelX, Math.min(menu.x + x, menuRight)) - menu.x);
+                }
+            }
+        }
+        if (menu.translation_x !== menuX || menu.translation_y !== menuY)
+            menu.set_translation(menuX, menuY, menu.translation_z);
+    }
+
+    restoreStart() {
+        if (!this.start)
+            return;
+        const { button, menu, zone, menuSignals, originalStyle, edgeStyle, x, y } = this.start;
+        this.start = null;
+        if (!menu.is_finalized()) {
+            for (const signal of menuSignals)
+                menu.disconnect(signal);
+            menu.set_translation(x, y, menu.translation_z);
+        }
+        if (edgeStyle && !button.is_finalized())
+            button.set_style(originalStyle);
+        if (edgeStyle && !zone.is_finalized())
+            zone.remove_style_class_name(EDGE_START_CLASS);
     }
 
     restoreMenuPosition() {
@@ -234,6 +321,7 @@ class PanelControl {
         this.actor.remove_style_class_name(STYLE_CLASS);
         this.actor.set_style(this.originalStyle);
         this.actor.set_translation(this.originalX, this.originalY, this.actor.translation_z);
+        this.restoreStart();
         this.restoreMenuPosition();
         this.releaseReservation();
         Main.layoutManager.updateChrome();

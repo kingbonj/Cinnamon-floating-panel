@@ -16,6 +16,8 @@ runtime="$spice/files/floating-panel"
 build="$scratch/tools/package-spice"
 touch "$source_dir/po/test.po" "$source_dir/po/test.mo" "$source_dir/debug.log"
 "$build"
+grep -Fq '](../screenshots/dark.png)' "$scratch/spices/README.md"
+grep -Fq '](screenshot.png)' "$spice/README.md"
 cmp "$scratch/screenshots/dark.png" "$spice/screenshot.png"
 cmp "$scratch/LICENSE" "$runtime/LICENSE"
 for file in extension.js settings-schema.json stylesheet.css icon.png po/floating-panel.pot po/test.po; do

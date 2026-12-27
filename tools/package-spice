@@ -19,8 +19,11 @@ OUTPUT = ROOT / "dist" / "spices"
 def assemble(spice):
     runtime = spice / "files" / UUID
     (runtime / "po").mkdir(parents=True)
-    for name in ("info.json", "README.md"):
-        copyfile(ROOT / "spices" / name, spice / name)
+    copyfile(ROOT / "spices/info.json", spice / "info.json")
+    # Spices places the screenshot next to the README.
+    readme = (ROOT / "spices/README.md").read_text(encoding="utf-8")
+    readme = readme.replace("](../screenshots/dark.png)", "](screenshot.png)")
+    (spice / "README.md").write_text(readme, encoding="utf-8")
     copyfile(ROOT / "screenshots/dark.png", spice / "screenshot.png")
 
     # Only ship the reviewed runtime and translation sources, never the installer.

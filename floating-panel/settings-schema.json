@@ -6,7 +6,8 @@
     "equal-padding": {
         "type": "switch",
         "default": true,
-        "description": "Use equal padding on all edges"
+        "description": "Use equal padding on all edges",
+        "tooltip": "Turn this off to adjust each edge separately. Both sets of values are remembered."
     },
     "padding": {
         "type": "spinbutton",

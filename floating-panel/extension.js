@@ -3,7 +3,9 @@
 
 'use strict';
 
-const { Clutter, GLib, St } = imports.gi;
+const { Clutter, GLib, Meta, St } = imports.gi;
+const Gettext = imports.gettext;
+const { SignalManager } = imports.misc.signalManager;
 const Main = imports.ui.main;
 const { PanelLoc } = imports.ui.panel;
 const { PopupIconMenuItem, PopupSwitchMenuItem } = imports.ui.popupMenu;
@@ -30,6 +32,145 @@ const GRADIENTS = {
 let metadata;
 let controller;
 
+function _(text) {
+    return Gettext.dgettext(metadata.uuid, text);
+}
+
+// Cinnamon tests the panel's unshifted allocation. Correct its two geometry
+// decisions only on the affected instance, keeping its reveal strip, menus,
+// delays, animation and existing focus-window signal handlers.
+class FloatingAutoHide {
+    constructor(panel) {
+        this.panel = panel;
+        this.gapWatch = 0;
+        this.overrides = [];
+    }
+
+    active() {
+        return this.panel && !this.panel._destroyed && this.panel.monitor && this.panel.isHideable();
+    }
+
+    override(name, callback) {
+        const panel = this.panel;
+        const original = panel[name];
+        const own = Object.prototype.hasOwnProperty.call(panel, name);
+        const wrapper = () => {
+            if (!this.active())
+                return original.call(panel);
+            return callback(original);
+        };
+        panel[name] = wrapper;
+        this.overrides.push(() => {
+            // Another extension may have wrapped this method since we did.
+            if (panel[name] !== wrapper)
+                return;
+            if (own)
+                panel[name] = original;
+            else
+                delete panel[name];
+        });
+    }
+
+    update(gap) {
+        this.gap = gap;
+        if (!this.overrides.length) {
+            this.override('_mouseOnPanel', () => {
+                this.panel.actor.sync_hover();
+                const location = this.pointerLocation();
+                if (location === 'gap')
+                    this.watchGap();
+                return location !== 'outside';
+            });
+            this.override('_queueShowHidePanel', original => {
+                if (this.panel._autohideSettings === 'intel')
+                    this.checkWindowOverlap();
+                return original.call(this.panel);
+            });
+        }
+        this.panel._updatePanelVisibility();
+    }
+
+    pointerLocation() {
+        const { actor, monitor, panelPosition: side } = this.panel;
+        const [x, y] = global.get_pointer();
+        if (x < monitor.x || x >= monitor.x + monitor.width ||
+            y < monitor.y || y >= monitor.y + monitor.height)
+            return 'outside';
+
+        const left = actor.x + actor.translation_x;
+        const top = actor.y + actor.translation_y;
+        const right = left + actor.get_width();
+        const bottom = top + actor.get_height();
+        if (x >= left && x < right && y >= top && y < bottom)
+            return 'panel';
+
+        // While hidden only the native one-pixel strip can reveal the panel.
+        if (!this.panel._hidden) {
+            if (this.panel.is_vertical) {
+                if (y >= top && y < bottom && (side === PanelLoc.left ? x < left : x >= right))
+                    return 'gap';
+            } else if (x >= left && x < right && (side === PanelLoc.top ? y < top : y >= bottom)) {
+                return 'gap';
+            }
+        }
+        return 'outside';
+    }
+
+    watchGap() {
+        // The gap must remain click-through, so it cannot emit a leave event.
+        // Watch only during the crossing, including an exit around either end.
+        if (this.gapWatch)
+            return;
+        this.gapWatch = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 125, () => {
+            // Older Cinnamon releases can detach a panel before destroying
+            // its actor, while the idle refresh is still pending.
+            const location = this.active() ? this.pointerLocation() : null;
+            if (location === 'gap')
+                return GLib.SOURCE_CONTINUE;
+            this.gapWatch = 0;
+            if (location === 'outside')
+                this.panel._updatePanelVisibility();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    checkWindowOverlap() {
+        const panel = this.panel;
+        const window = global.display.focus_window;
+        if (!window || window.get_window_type() === Meta.WindowType.DESKTOP ||
+            window.get_monitor() !== panel.monitorIndex || panel._mouseEntered ||
+            panel._panelEditMode || panel._highlighted || panel._peeking ||
+            panel._panelHasOpenMenus() || Main.chromeRaiseManager?.isPanelRaised(panel))
+            return;
+
+        // Project the fully shown position even while hidden or sliding.
+        const { actor, monitor, panelPosition: side } = panel;
+        const width = actor.get_width();
+        const height = actor.get_height();
+        let x = actor.x;
+        let y = actor.y;
+        switch (side) {
+            case PanelLoc.top: y = monitor.y + this.gap; break;
+            case PanelLoc.bottom: y = monitor.y + monitor.height - this.gap - height; break;
+            case PanelLoc.left: x = monitor.x + this.gap; break;
+            case PanelLoc.right: x = monitor.x + monitor.width - this.gap - width; break;
+        }
+        const frame = window.get_frame_rect();
+        panel._shouldShow = x >= frame.x + frame.width || x + width <= frame.x ||
+            y >= frame.y + frame.height || y + height <= frame.y;
+    }
+
+    destroy() {
+        if (this.gapWatch) {
+            GLib.source_remove(this.gapWatch);
+            this.gapWatch = 0;
+        }
+        for (const restore of this.overrides)
+            restore();
+        this.panel = null;
+    }
+}
+
 class PanelControl {
     constructor(panel, owner) {
         this.panel = panel;
@@ -39,24 +180,28 @@ class PanelControl {
         this.menuItem = null;
         this.settingsItem = null;
         this.floating = false;
+        this.autoHide = null;
         this.reservation = null;
         this.style = null;
         this.themeBackground = null;
         this.start = null;
-        this.actorSignals = [
-            this.actor.connect('notify::allocation', () => {
-                this.position();
-                if (this.floating && this.panel.monitor)
-                    this.updateReservation();
-            }),
-            this.actor.connect('notify::x', () => this.position()),
-            this.actor.connect('notify::y', () => this.position()),
-            this.actor.connect('destroy', () => {
-                this.restoreStart();
-                this.releaseReservation();
-                this.owner.controls.delete(this.panel);
-            }),
-        ];
+        this.signals = new SignalManager(null);
+    }
+
+    connect() {
+        this.signals.connect(this.actor, 'notify::allocation', () => {
+            this.position();
+            if (this.floating && this.panel.monitor && !this.panel._destroyed)
+                this.updateReservation();
+        });
+        this.signals.connect(this.actor, 'notify::x', () => this.position());
+        this.signals.connect(this.actor, 'notify::y', () => this.position());
+        this.signals.connect(this.actor, 'destroy', () => {
+            this.releaseAutoHide();
+            this.restoreStart();
+            this.releaseReservation();
+            this.owner.controls.delete(this.panel);
+        });
     }
 
     refresh(enabled) {
@@ -67,14 +212,14 @@ class PanelControl {
             this.settingsItem?.destroy();
             this.menu = menu;
             this.menuY = menu.actor.translation_y;
-            this.menuItem = new PopupSwitchMenuItem('Floating panel', enabled);
+            this.menuItem = new PopupSwitchMenuItem(_('Floating panel'), enabled);
             this.menuItem.connect('destroy', () => { this.menuItem = null; });
             this.menuItem.connect('toggled', (_item, state) => {
                 menu.close(false);
                 this.owner.toggle(this.panel.panelId, state);
             });
             menu.addMenuItem(this.menuItem, 4);
-            this.settingsItem = new PopupIconMenuItem('Floating Panel Settings', 'xsi-cog', St.IconType.SYMBOLIC);
+            this.settingsItem = new PopupIconMenuItem(_('Floating Panel Settings'), 'xsi-cog', St.IconType.SYMBOLIC);
             this.settingsItem.connect('destroy', () => { this.settingsItem = null; });
             this.settingsItem.connect('activate', () => Util.spawn(['xlet-settings', 'extension', metadata.uuid]));
             menu.addMenuItem(this.settingsItem, 5);
@@ -92,6 +237,14 @@ class PanelControl {
             this.applyAppearance();
             this.position();
             this.updateReservation();
+            const gap = Math.round(this.owner.edgePadding(this.panel.panelPosition) * global.ui_scale);
+            if (this.panel.isHideable() && gap > 0) {
+                if (!this.autoHide)
+                    this.autoHide = new FloatingAutoHide(this.panel);
+                this.autoHide.update(gap);
+            } else {
+                this.releaseAutoHide();
+            }
         } else if (this.floating) {
             this.restorePanel();
         }
@@ -111,7 +264,7 @@ class PanelControl {
                 if (!neighbour)
                     return padding;
                 const gap = this.owner.floatingPanels.includes(neighbour.panelId) ? padding : 0;
-                return padding + Math.ceil(neighbour.actor.width / global.ui_scale) + gap;
+                return padding + Math.ceil(neighbour.actor.get_width() / global.ui_scale) + gap;
             };
             margins = `margin-left: ${inset(PanelLoc.left)}px; margin-right: ${inset(PanelLoc.right)}px;`;
         }
@@ -178,14 +331,18 @@ class PanelControl {
         const { monitor, panelPosition: side, is_vertical: vertical } = panel;
         const leading = side === PanelLoc.top || side === PanelLoc.left;
         const coordinate = vertical ? actor.x : actor.y;
-        const thickness = vertical ? actor.width : actor.height;
+        const thickness = vertical ? actor.get_width() : actor.get_height();
         const edge = vertical ? monitor.x : monitor.y;
         const span = vertical ? monitor.width : monitor.height;
         const exposed = leading ? coordinate + thickness - edge : edge + span - coordinate;
         // Follow Cinnamon's slide, leaving its one-pixel reveal strip on the
         // screen edge when fully hidden.
         const fraction = Math.max(0, Math.min(1, (exposed - 1) / Math.max(1, thickness - 1)));
-        const offset = Math.round(this.owner.edgePadding(side) * global.ui_scale * fraction) * (leading ? 1 : -1);
+        // On the bottom and right the last pointer coordinate lands exactly
+        // on the actor boundary. Clutter can miss that hit after projection.
+        // Keep it just inside, without changing the rounded one-pixel region.
+        const offset = !leading && exposed === 1 ? -0.125 :
+            Math.round(this.owner.edgePadding(side) * global.ui_scale * fraction) * (leading ? 1 : -1);
         const x = this.originalX + (vertical ? offset : 0);
         const y = this.originalY + (vertical ? 0 : offset);
         if (actor.translation_x !== x || actor.translation_y !== y) {
@@ -294,7 +451,7 @@ class PanelControl {
         const { monitor, panelPosition: side, is_vertical: vertical } = this.panel;
         const outerGap = Math.round(this.owner.edgePadding(side) * global.ui_scale);
         const innerGap = Math.round(this.owner.edgePadding(OPPOSITE_EDGE[side]) * global.ui_scale);
-        const thickness = (vertical ? this.actor.width : this.actor.height) + outerGap + innerGap;
+        const thickness = (vertical ? this.actor.get_width() : this.actor.get_height()) + outerGap + innerGap;
         const x = side === PanelLoc.right ? monitor.x + monitor.width - thickness : monitor.x;
         const y = side === PanelLoc.bottom ? monitor.y + monitor.height - thickness : monitor.y;
         if (!this.reservation) {
@@ -314,6 +471,15 @@ class PanelControl {
         }
     }
 
+    releaseAutoHide() {
+        if (this.autoHide) {
+            this.autoHide.destroy();
+            this.autoHide = null;
+            if (!this.panel._destroyed && this.panel.monitor)
+                this.panel._updatePanelVisibility();
+        }
+    }
+
     restorePanel() {
         this.floating = false;
         this.style = null;
@@ -321,6 +487,7 @@ class PanelControl {
         this.actor.remove_style_class_name(STYLE_CLASS);
         this.actor.set_style(this.originalStyle);
         this.actor.set_translation(this.originalX, this.originalY, this.actor.translation_z);
+        this.releaseAutoHide();
         this.restoreStart();
         this.restoreMenuPosition();
         this.releaseReservation();
@@ -328,24 +495,33 @@ class PanelControl {
     }
 
     destroy() {
-        for (const signal of this.actorSignals)
-            this.actor.disconnect(signal);
+        this.signals.disconnectAllSignals();
         if (this.floating && !this.panel._destroyed)
             this.restorePanel();
-        else
+        else {
+            this.releaseAutoHide();
+            this.restoreStart();
             this.releaseReservation();
+        }
         this.menuItem?.destroy();
         this.settingsItem?.destroy();
     }
 }
 
 class FloatingPanelExtension {
-    constructor(uuid) {
+    constructor() {
         this.controls = new Map();
         this.idle = 0;
+        this.signals = new SignalManager(null);
+    }
+
+    start(uuid) {
         this.settings = new ExtensionSettings(this, uuid);
+        if (!this.settings.isReady)
+            throw new Error(`${uuid}: Cinnamon could not initialise extension settings`);
+
         for (const [key, property] of Object.entries({
-            [FLOATING_PANELS]: 'floatingPanels',
+            [FLOATING_PANELS]: 'savedPanels',
             'equal-padding': 'equalPadding',
             padding: 'padding',
             'padding-top': 'paddingTop',
@@ -356,19 +532,26 @@ class FloatingPanelExtension {
             'radius-right': 'radiusRight',
             'use-theme-transparency': 'useThemeTransparency',
             transparency: 'transparency',
-        }))
-            this.settings.bind(key, property, () => this.queueRefresh());
-        this.signals = [
-            ...['panels-enabled', 'panels-autohide', 'panels-height'].map(key =>
-                [global.settings, global.settings.connect(`changed::${key}`, () => this.queueRefresh())]),
-            [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this.queueRefresh())],
-            [Main.themeManager, Main.themeManager.connect('theme-set', () => {
-                for (const control of this.controls.values())
-                    control.themeBackground = null;
-                this.queueRefresh();
-            })],
-        ];
+        })) {
+            if (!this.settings.bind(key, property, () => this.queueRefresh()))
+                throw new Error(`${uuid}: could not bind setting "${key}"`);
+        }
+
+        for (const key of ['panels-enabled', 'panels-autohide', 'panels-height'])
+            this.signals.connect(global.settings, `changed::${key}`, () => this.queueRefresh());
+        this.signals.connect(Main.layoutManager, 'monitors-changed', () => this.queueRefresh());
+        this.signals.connect(Main.themeManager, 'theme-set', () => {
+            for (const control of this.controls.values())
+                control.themeBackground = null;
+            this.queueRefresh();
+        });
         this.refresh();
+    }
+
+    get floatingPanels() {
+        // Generic settings have no schema-level type check. Only save a
+        // replacement for malformed data when the user makes a new choice.
+        return Array.isArray(this.savedPanels) ? this.savedPanels : [];
     }
 
     edgePadding(side) {
@@ -402,8 +585,11 @@ class FloatingPanelExtension {
         }
 
         for (const panel of panels) {
-            if (!this.controls.has(panel))
-                this.controls.set(panel, new PanelControl(panel, this));
+            if (!this.controls.has(panel)) {
+                const control = new PanelControl(panel, this);
+                this.controls.set(panel, control);
+                control.connect();
+            }
             this.controls.get(panel).refresh(this.floatingPanels.includes(panel.panelId));
         }
     }
@@ -414,28 +600,39 @@ class FloatingPanelExtension {
             selected.add(id);
         else
             selected.delete(id);
-        this.floatingPanels = [...selected];
+        this.savedPanels = [...selected];
         this.queueRefresh();
     }
 
     destroy() {
-        if (this.idle)
+        if (this.idle) {
             GLib.source_remove(this.idle);
-        for (const [object, signal] of this.signals)
-            object.disconnect(signal);
+            this.idle = 0;
+        }
+        this.signals.disconnectAllSignals();
         for (const control of this.controls.values())
             control.destroy();
         this.controls.clear();
-        this.settings.finalize();
+        if (this.settings?.isReady)
+            this.settings.finalize();
     }
 }
 
 function init(meta) {
     metadata = meta;
+    Gettext.bindtextdomain(meta.uuid, GLib.get_home_dir() + '/.local/share/locale');
 }
 
 function enable() {
-    controller = new FloatingPanelExtension(metadata.uuid);
+    const instance = new FloatingPanelExtension();
+    try {
+        instance.start(metadata.uuid);
+        controller = instance;
+    } catch (error) {
+        // Cinnamon does not call disable() after an unsuccessful enable().
+        instance.destroy();
+        throw error;
+    }
 }
 
 function disable() {

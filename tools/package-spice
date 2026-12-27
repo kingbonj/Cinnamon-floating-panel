@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build the Floating Panel directory for a Cinnamon Spices pull request."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parent.parent
+UUID = "floating-panel"
+SOURCE = ROOT / UUID
+OUTPUT = ROOT / "dist" / "spices"
+
+
+def assemble(spice):
+    runtime = spice / "files" / UUID
+    (runtime / "po").mkdir(parents=True)
+    for name in ("info.json", "README.md"):
+        copyfile(ROOT / "spices" / name, spice / name)
+    copyfile(ROOT / "screenshots/dark.png", spice / "screenshot.png")
+
+    # Only ship the reviewed runtime and translation sources, never the installer.
+    for name in ("extension.js", "settings-schema.json", "stylesheet.css", "icon.png"):
+        copyfile(SOURCE / name, runtime / name)
+    copyfile(ROOT / "LICENSE", runtime / "LICENSE")
+    for path in [SOURCE / "po" / f"{UUID}.pot", *SOURCE.glob("po/*.po")]:
+        copyfile(path, runtime / "po" / path.name)
+
+    metadata = json.loads((SOURCE / "metadata.json").read_text(encoding="utf-8"))
+    if metadata.get("uuid") != UUID:
+        raise ValueError(f"Expected UUID {UUID} in metadata.json")
+    # Cinnamon displays this link in the extension details. Keep bug reports
+    # in Spices and the standalone download instructions out of the submission.
+    metadata["url"] = "https://github.com/linuxmint/cinnamon-spices-extensions/issues"
+    (runtime / "metadata.json").write_text(json.dumps(metadata, indent=4) + "\n", encoding="utf-8")
+
+
+def manifest(folder):
+    # Keep this outside the submission so rebuilds can detect local edits.
+    entries = {}
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError(f"Unexpected file in package: {path}")
+        entries[str(path.relative_to(folder))] = (
+            hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        )
+    return json.dumps(entries, indent=2) + "\n"
+
+
+def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    target = OUTPUT / UUID
+    record = OUTPUT / f".{UUID}.manifest"
+    for path in (OUTPUT.parent, OUTPUT, target, record):
+        if path.is_symlink():
+            raise ValueError(f"Refusing to build through a symbolic link: {path}")
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    if target.exists() and (not record.is_file() or record.read_text() != manifest(target)):
+        raise ValueError(f"Unrecognised or edited output. Move {target} aside and retry.")
+
+    with TemporaryDirectory(dir=OUTPUT) as tmp:
+        staged = Path(tmp) / UUID
+        assemble(staged)
+        new_record = Path(tmp) / record.name
+        new_record.write_text(manifest(staged))
+        previous = Path(tmp) / "previous"
+        if target.exists():
+            target.rename(previous)
+        try:
+            staged.rename(target)
+        except OSError:
+            if previous.exists():
+                previous.rename(target)
+            raise
+        new_record.replace(record)
+    print(f"Spices submission built in {target}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"package-spice: {error}")

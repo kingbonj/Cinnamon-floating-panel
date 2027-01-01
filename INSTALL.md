@@ -1,6 +1,6 @@
 # Install Floating Panel
 
-Floating Panel requires Cinnamon 6.6 or later. The current build was tested on Cinnamon 6.8.7 under X11.
+Floating Panel requires Cinnamon 6.6 or later. The current build was tested on Cinnamon 6.8.7 under Wayland and X11.
 
 1. Extract `floating-panel.zip` and open the extracted folder containing `install.sh`.
 2. Open a terminal in that folder and run `sh install.sh` as your desktop user.

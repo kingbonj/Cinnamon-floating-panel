@@ -1,14 +1,19 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Run only in a disposable X11 display, home, settings store and session bus.
+# Run only in a disposable display, home, settings store and session bus.
 set -eu
 project=$(cd -- "$(dirname -- "$0")/.." && pwd)
 profile=$(mktemp -d)
 trap 'rm -r -- "$profile"' EXIT
 export HOME="$profile" XDG_DATA_HOME="$profile/.local/share" XDG_CONFIG_HOME="$profile/.config"
 extensions="$XDG_DATA_HOME/cinnamon/extensions"
+session=x11
 case "${1:-standalone}" in
     standalone) sh "$project/install.sh" ;;
+    wayland)
+        session=wayland
+        sh "$project/install.sh"
+        ;;
     xdg)
         export XDG_DATA_HOME="$profile/custom data"
         sh "$project/install.sh" --link-settings
@@ -17,16 +22,17 @@ case "${1:-standalone}" in
         mkdir -p "$extensions"
         cp -R "$project/dist/spices/floating-panel/files/floating-panel" "$extensions/"
         ;;
-    *) echo 'Usage: tests/cinnamon.sh [standalone|xdg|spices]' >&2; exit 2 ;;
+    *) echo 'Usage: tests/cinnamon.sh [standalone|wayland|xdg|spices]' >&2; exit 2 ;;
 esac
 
 cd "$profile"
 mkdir -m 700 run
-env -i HOME="$HOME" XDG_DATA_HOME="$XDG_DATA_HOME" PATH="$PATH" LANG=C.UTF-8 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon \
+env -i HOME="$HOME" XDG_DATA_HOME="$XDG_DATA_HOME" PATH="$PATH" LANG=C.UTF-8 TMPDIR="$profile" XDG_SESSION_TYPE="$session" XDG_CURRENT_DESKTOP=X-Cinnamon \
     XDG_RUNTIME_DIR="$profile/run" GSETTINGS_BACKEND=keyfile LIBGL_ALWAYS_SOFTWARE=1 \
     GIO_USE_VFS=local NO_AT_BRIDGE=1 xvfb-run -a -s "-screen 0 1440x900x24" \
     dbus-run-session -- python3 - <<'PY'
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -36,6 +42,7 @@ gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, Gio, GLib
 
 uuid = 'floating-panel'
+wayland = os.environ['XDG_SESSION_TYPE'] == 'wayland'
 panel = 'imports.ui.main.panel'
 items = f'{panel}._context_menu._getMenuItems()'
 toggle = f'{items}.find(i => i.label?.text === "Floating panel")'
@@ -80,6 +87,80 @@ def move(x, y):
 
 def change(key, *values):
     expect(f'global.settings.set_strv("{key}", {json.dumps(values)})')
+
+
+def check_themes():
+    # A contrasting frame catches sampling the SVG edges instead of the fill.
+    themes = Path(os.environ['XDG_DATA_HOME']) / 'themes'
+    for name, fill in [('Day', '#eff0f1'), ('Night', '#202326')]:
+        directory = themes / name / 'cinnamon'
+        directory.mkdir(parents=True)
+        (directory / 'panel.svg').write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">'
+            '<rect width="24" height="24" fill="none" stroke="red" stroke-width="4"/>'
+            f'<rect x="2" y="2" width="20" height="20" fill="{fill}" opacity=".85"/></svg>')
+        (directory / 'cinnamon.css').write_text(
+            '.panel-bottom { background-color: transparent; border-image: url("panel.svg") 6 6 6 6; }')
+
+    def theme(name):
+        evaluate(f'imports.ui.main.themeManager._settings.set_string("name", "{name}")')
+
+    def setting(key, value):
+        bus.call_sync('org.Cinnamon', '/org/Cinnamon', 'org.Cinnamon', 'updateSetting',
+                      GLib.Variant('(ssss)', (uuid, uuid, key, json.dumps(value))),
+                      None, Gio.DBusCallFlags.NONE, 3000, None)
+
+    expect(running, seconds=12)
+    expect('imports.gi.Meta.is_wayland_compositor()')
+    expect(f'{toggle}.state', False)
+    evaluate(f'{toggle}.toggle()')
+    change('panels-height', '1:44')
+    setting('padding', 10)
+    node = f'{panel}.actor.get_theme_node()'
+    colour = f'{node}.get_background_color().to_string()'
+    theme('Day')
+    expect(colour, '#eff0f1d9')
+    setting('radius-left', 12)
+    setting('radius-right', 16)
+    expect(f'{node}.get_border_radius(0)', 12)
+    expect(f'{node}.get_border_radius(1)', 16)
+    expect(colour, '#eff0f1d9')
+    expect(f'{panel}.actor.x', 10)
+    expect(f'{panel}.actor.translation_y', -10)
+    expect(f'global.stage.height - {work_height}', 64)
+    setting('transparency', 70)
+    setting('use-theme-transparency', False)
+    expect(f'["#eff0f14c", "#eff0f14d"].includes({colour})')
+    theme('Night')
+    expect(f'["#2023264c", "#2023264d"].includes({colour})')
+    setting('use-theme-transparency', True)
+    expect(colour, '#202326d9')
+    theme('Day')
+    expect(colour, '#eff0f1d9')
+    print('Theme changes, image colours, radii, padding and transparency passed.')
+
+    for name, corner, radius in [('menu', 0, 12), ('calendar', 1, 16)]:
+        applet = f'imports.ui.appletManager.getRunningInstancesForUuid("{name}@cinnamon.org")[0]'
+        popup = f'{applet}.menu.actor'
+        expect(f'{applet}.actor.get_theme_node().get_border_radius({corner})', radius)
+        evaluate(f'{applet}.menu.open(false)')
+        expect(f'{popup}.visible')
+        if name == 'menu':
+            for selection in ['Night', 'Day', 'Night']:
+                theme(selection)
+            expect(colour, '#202326d9')
+            expect(f'{popup}.visible')
+        expect(f'{popup}.translation_y', -10)
+        expect(f'Math.round({popup}.get_transformed_position()[1] + {popup}.height) === '
+               f'Math.round({panel}.actor.get_transformed_position()[1])')
+        evaluate(f'{applet}.menu.close(false)')
+    change('enabled-extensions')
+    expect(running, False)
+    expect(f'!!{node}.get_border_image()')
+    expect(f'{popup}.translation_y', 0)
+    expect(f'{applet}.actor.get_theme_node().get_border_radius(1)', 0)
+    expect(f'{panel}.actor.translation_y', 0)
+    print('Wayland menu placement, edge button corners and clean disable passed.')
 
 
 def check():
@@ -193,6 +274,8 @@ def check():
     expect(f'{toggle}.state')
     print('Failed startup cleanup and recovery with restored settings passed.')
 
+
+def check_log():
     log = Path('session.log').read_text()
     for warning in ['panel.height should no longer be accessed', 'JS ERROR:', 'Gjs-CRITICAL']:
         if warning in log:
@@ -200,15 +283,23 @@ def check():
 
 
 settings = Gio.Settings.new('org.cinnamon')
-settings.set_strv('enabled-applets', ['panel1:left:0:menu@cinnamon.org:0'])
+applets = ['panel1:left:0:menu@cinnamon.org:0']
+if wayland:
+    applets.append('panel1:right:0:calendar@cinnamon.org:1')
+settings.set_strv('enabled-applets', applets)
 settings.set_strv('enabled-extensions', [uuid])
 Gio.Settings.sync()
 with open('session.log', 'w') as output:
-    desktop = subprocess.Popen(['cinnamon', '--x11', '--sm-disable'],
+    options = ['--wayland', '--nested'] if wayland else ['--x11']
+    desktop = subprocess.Popen(['cinnamon', *options, '--sm-disable'],
                                stdout=output, stderr=subprocess.STDOUT)
     try:
         subprocess.run(['gdbus', 'wait', '--session', '--timeout', '12', 'org.Cinnamon'], check=True)
-        check()
+        if wayland:
+            check_themes()
+        else:
+            check()
+        check_log()
     except Exception:
         print(Path('session.log').read_text()[-3500:])
         raise

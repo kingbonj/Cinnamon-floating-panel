@@ -20,7 +20,7 @@ The same wallpaper and custom appearance settings are shown with Gruvbox Light a
 
 ## Requirements
 
-- Cinnamon 6.6 or later. The current build was tested on Cinnamon 6.8.7 under X11. An earlier version was tested on Cinnamon 6.6.9.
+- Cinnamon 6.6 or later. The current build was tested on Cinnamon 6.8.7 under Wayland and X11. An earlier version was tested on Cinnamon 6.6.9.
 - Install it as your desktop user. The extension runs inside Cinnamon and uses Cinnamon’s own panel and settings APIs.
 
 ## Installation
@@ -47,7 +47,7 @@ For a manual install, copy the entire `floating-panel` directory into `~/.local/
 
 The extension supports top, bottom, left and right panels. Horizontal panels make extra room for adjacent side panels.
 
-On a floating bottom panel, the Cinnamon Start menu opens above the panel. Themes such as Meadow can use `-floating-start-cap-radius` on the Start button to join it to the panel’s rounded end.
+On a floating bottom panel, Start, Calendar and other standard applet menus open above the panel. The outer buttons follow the panel’s rounded corners when highlighted. Themes such as Meadow can use `-floating-start-cap-radius` to style the inner corners of the Start button.
 
 An always-visible floating panel reserves space for its height or width and the gaps on both sides, so maximised windows leave room beside it. Auto-hide panels continue to reveal from the original screen edge. The saved choice follows the panel ID, so recreating a panel with a different ID gives it a separate choice.
 
@@ -57,7 +57,7 @@ Right-click an empty part of a panel and select **Floating Panel Settings**. You
 
 - **Screen padding.** All four sides start at 8 logical pixels. With equal padding enabled, one value controls every side. Turn it off to set the top, bottom, left and right independently, from 0 to 64 px. On a bottom panel, bottom padding sets the gap below it, top padding sets the gap above it for maximised windows, and left and right padding inset its ends. For panels on other edges, the side facing the centre of the screen sets the window gap. Switching between linked and individual padding preserves both sets of values.
 - **Corner radius.** Each end starts at 11 px. Adjust the left and right sides separately from 0 to 48 px. Zero makes that side square. Cinnamon limits the visible curve to the panel’s dimensions.
-- **Panel background.** The theme supplies the default transparency. Turn off **Use theme transparency** to reveal the slider. At 0% the background is opaque, and at 100% it is clear. Applets and text keep their opacity. An image-backed theme uses a colour or gradient fill under custom transparency. A border image also gives way to that fill when using a custom corner radius.
+- **Panel background.** The theme supplies the default transparency. Turn off **Use theme transparency** to reveal the slider. At 0% the background is opaque, and at 100% it is clear. Applets and text keep their opacity. Floating panels replace border images with a rounded colour or gradient fill. If the image supplies the entire background, as in Breeze, the extension takes the colour and opacity from its centre.
 
 ## Update or uninstall
 
@@ -88,6 +88,7 @@ After changing user-facing strings, run `./cinnamon-spices-makepot floating-pane
 
 - Run `./tests/standalone.sh` and `./tests/packaging.sh` to check installation, upgrades, backups and packaging in temporary directories.
 - After building, run `./tests/cinnamon.sh`, `./tests/cinnamon.sh spices` and `./tests/cinnamon.sh xdg`. Each starts an isolated X11 Cinnamon session with a temporary profile. These checks require Cinnamon, Xvfb, xauth, D-Bus, xmessage and Python 3 with GTK 3 introspection.
+- Run `./tests/cinnamon.sh wayland` with the same dependencies to check theme changes, image-backed backgrounds, button corners and menu placement in a nested Cinnamon Wayland session.
 
 ## Licence
 
